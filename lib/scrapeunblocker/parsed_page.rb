@@ -195,4 +195,75 @@ module ScrapeUnblocker
       )
     end
   end
+
+  # An image of the rendered page (#screenshot).
+  #
+  # +content+ is the image bytes (a binary String), +content_type+ the
+  # response's Content-Type and +format+ "png" or "jpeg" read from it (a PNG
+  # over 10 MB comes back as a JPEG, so check this rather than assuming the
+  # format you asked for). +width+ and +height+ are the image size in pixels,
+  # nil when the API did not send them. +origin_status+ is the status the
+  # target answered with when the API marked it (X-Origin-Status), e.g. 404 on
+  # the image of a not-found page; otherwise nil.
+  class Screenshot
+    attr_reader :content, :content_type, :format, :width, :height, :origin_status
+    # @return [Boolean] true when a full-page screenshot was cut at 16,000 px
+    #   (X-Screenshot-Clipped)
+    attr_reader :clipped
+    alias clipped? clipped
+    # @return [Boolean] true when the call named a sticky +session+ and the API
+    #   answered it through another IP than the session's (the
+    #   X-Session-Changed header); the session has then moved to the new IP,
+    #   unless the call ran in parallel over the session's limit
+    attr_reader :session_changed
+    alias session_changed? session_changed
+
+    def initialize(content:, content_type:, format:, width:, height:, clipped: false, origin_status: nil,
+                   session_changed: false)
+      @content = content
+      @content_type = content_type
+      @format = format
+      @width = width
+      @height = height
+      @clipped = clipped
+      @origin_status = origin_status
+      @session_changed = session_changed
+    end
+
+    # Write the image bytes to +path+ and return +path+.
+    def save(path)
+      File.binwrite(path, content)
+      path
+    end
+
+    # Build from the response body and headers (a Hash with lowercase names).
+    def self.from_response(body, headers)
+      content_type = headers["content-type"].to_s
+      new(
+        content: body.to_s.b,
+        content_type: content_type,
+        format: image_format(content_type),
+        width: int_header(headers["x-screenshot-width"]),
+        height: int_header(headers["x-screenshot-height"]),
+        clipped: headers["x-screenshot-clipped"].to_s.strip.downcase == "true",
+        origin_status: int_header(headers["x-origin-status"]),
+        session_changed: headers["x-session-changed"].to_s.strip.downcase == "true"
+      )
+    end
+
+    # "png" or "jpeg" from a Content-Type, else nil.
+    def self.image_format(content_type)
+      case content_type.split(";").first.to_s.strip.downcase
+      when "image/png" then "png"
+      when "image/jpeg", "image/jpg" then "jpeg"
+      end
+    end
+
+    def self.int_header(value)
+      return nil if value.nil?
+
+      Integer(value.to_s.strip, exception: false)
+    end
+    private_class_method :image_format, :int_header
+  end
 end

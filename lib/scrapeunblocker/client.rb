@@ -66,8 +66,8 @@ module ScrapeUnblocker
     # "Sticky sessions"). The String this returns carries no response headers,
     # so it cannot say whether the session's IP changed; when you need to know,
     # use a method that returns a result object (#get_page_with_headers,
-    # #get_page_with_cookies, #get_parsed, #get_page_with_xhr) and read its
-    # #session_changed.
+    # #get_page_with_cookies, #get_parsed, #get_page_with_xhr, #screenshot) and
+    # read its #session_changed.
     #
     # When the target page itself answers 404 or 410 this raises
     # ScrapeUnblocker::TargetNotFoundError (billed; the not-found page is on #html).
@@ -187,6 +187,56 @@ module ScrapeUnblocker
                          url: url, capture_xhr: capture_xhr, proxy_country: proxy_country,
                          steps: (steps ? JSON.generate(steps) : nil), session: session)
       CapturedPage.from_hash(JSON.parse(response[:body]), session_changed: response[:session_changed])
+    end
+
+    SCREENSHOT_FORMATS = { "png" => "png", "jpeg" => "jpeg", "jpg" => "jpeg" }.freeze
+    private_constant :SCREENSHOT_FORMATS
+
+    # Render a URL in a real browser and return an image of the page.
+    #
+    # The page is loaded behind the same anti-bot bypass chain as
+    # #get_page_source and captured as a PNG or JPEG. +full_page+ false
+    # (default) captures the visible window; true captures the whole page, cut
+    # at 16,000 px (Screenshot#clipped? is then true). +format+ is "png"
+    # (default) or "jpeg" ("jpg" is accepted too); anything else raises
+    # ArgumentError before a request is sent. A PNG over 10 MB comes back as a
+    # JPEG; Screenshot#format says which one you got. +steps+ (same format as
+    # #get_page_source) run before the capture, e.g. to accept a cookie banner;
+    # +proxy_country+ and +session+ work as in #get_page_source, and
+    # Screenshot#session_changed says whether the session's IP changed.
+    #
+    # Returns a Screenshot: +content+ (the image bytes), +content_type+,
+    # +format+, +width+, +height+, +clipped?+, +origin_status+ and
+    # +session_changed?+, plus +save(path)+.
+    #
+    # When the target page itself answers 404 or 410 this raises
+    # ScrapeUnblocker::TargetNotFoundError (billed; the image of the not-found
+    # page is on #screenshot). A block raises BlockedError (403, not billed);
+    # bad parameters or a failed step raise ValidationError (422); a page that
+    # loaded but could not be captured raises ServerError (502, not billed).
+    # The API caps a screenshot call at 90 seconds; the client's default
+    # +timeout+ (180) leaves room for that, so keep it at 120 or more if you
+    # lower it.
+    def screenshot(url, full_page: false, format: "png", proxy_country: nil, steps: nil, session: nil)
+      image_format = SCREENSHOT_FORMATS[format.to_s.strip.downcase]
+      raise ArgumentError, "format must be \"png\" or \"jpeg\", not #{format.inspect}" if image_format.nil?
+
+      response = request("/getPageSource",
+                         url: url, screenshot: true,
+                         screenshot_full_page: (full_page ? true : nil),
+                         # PNG is the API's default, so it is only sent for JPEG.
+                         screenshot_format: (image_format == "png" ? nil : image_format),
+                         proxy_country: proxy_country,
+                         steps: (steps ? JSON.generate(steps) : nil), session: session)
+      content_type = response[:headers]["content-type"].to_s
+      unless content_type.strip.downcase.start_with?("image/")
+        # A host that does not know screenshot=true answers with the page's HTML.
+        raise APIError.new("Expected an image from a screenshot call, but the API answered with " \
+                           "#{content_type.empty? ? 'no Content-Type' : content_type}.",
+                           status_code: response[:status], body: response[:body])
+      end
+
+      Screenshot.from_response(response[:body], response[:headers])
     end
 
     # Run a Google search and return the parsed SERP as a Hash: "organic"
@@ -447,10 +497,11 @@ module ScrapeUnblocker
         if status >= 200 && status < 300
           # A sticky session call answered through another IP than the session's.
           session_changed = response_headers["x-session-changed"].to_s.strip == "true"
-          return { status: status, body: body, session_changed: session_changed }
+          return { status: status, body: body, session_changed: session_changed, headers: response_headers }
         end
 
-        raise ScrapeUnblocker.error_for_status(status, body, response_headers)
+        raise ScrapeUnblocker.error_for_status(status, body, response_headers,
+                                               screenshot: params[:screenshot] == true)
       end
     end
 

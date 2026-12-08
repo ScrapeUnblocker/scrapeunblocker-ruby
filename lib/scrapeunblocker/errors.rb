@@ -102,8 +102,8 @@ module ScrapeUnblocker
   # The target page itself does not exist (HTTP 404 or 410).
   #
   # Raised by #get_page_source, #get_parsed, #get_page_with_cookies,
-  # #get_page_with_headers and #get_image when the site you asked for
-  # answered 404 or 410 on its own. The API passes that status through and
+  # #get_page_with_headers, #get_image and #screenshot when the site you asked
+  # for answered 404 or 410 on its own. The API passes that status through and
   # marks it with the X-Origin-Status header, which is how this is told apart
   # from an API-side 404. It is the target's final answer,
   # not a block, so it is never retried - and the call is billed, because the
@@ -112,15 +112,19 @@ module ScrapeUnblocker
   # +origin_status+ is the status the target answered with (404 or 410),
   # +html+ the target's own not-found page as served (can be empty; nil when
   # the body is a parsed-data JSON payload), and +destination_url+ the URL the
-  # target answered for, when the API sent X-Destination-URL.
+  # target answered for, when the API sent X-Destination-URL. With #screenshot,
+  # +screenshot+ holds the Screenshot of the target's not-found page (+html+
+  # and +body+ are then nil); otherwise it is nil.
   class TargetNotFoundError < NotFoundError
-    attr_reader :origin_status, :html, :destination_url
+    attr_reader :origin_status, :html, :destination_url, :screenshot
 
-    def initialize(message, status_code:, origin_status:, body: nil, html: nil, destination_url: nil)
+    def initialize(message, status_code:, origin_status:, body: nil, html: nil, destination_url: nil,
+                   screenshot: nil)
       super(message, status_code: status_code, body: body)
       @origin_status = origin_status
       @html = html
       @destination_url = destination_url
+      @screenshot = screenshot
     end
   end
 
@@ -217,12 +221,21 @@ module ScrapeUnblocker
   # The API passes a target's "page does not exist" answer through with its
   # status and an X-Origin-Status header. A 404 without that header is the
   # API's own (a plugin lookup, a missing element) and returns nil so the
-  # general NotFoundError applies.
-  def self.target_not_found_error(status, body, headers)
+  # general NotFoundError applies. On a +screenshot+ call whose body is an
+  # image, that image goes on the error's +screenshot+.
+  def self.target_not_found_error(status, body, headers, screenshot: false)
     origin = headers["x-origin-status"]
     return nil unless [404, 410].include?(status) && origin && !origin.to_s.empty?
 
     origin_status = Integer(origin.to_s, exception: false) || status
+    message = "Target page does not exist (HTTP #{origin_status}). This is the " \
+              "target's own answer, not a block; the call is billed."
+    if screenshot && headers["content-type"].to_s.strip.downcase.start_with?("image/")
+      return TargetNotFoundError.new(message, status_code: status, origin_status: origin_status,
+                                              destination_url: headers["x-destination-url"],
+                                              screenshot: Screenshot.from_response(body, headers))
+    end
+
     html = body
     begin
       data = JSON.parse(body.to_s)
@@ -230,8 +243,6 @@ module ScrapeUnblocker
     rescue JSON::ParserError
       # Not JSON: the body is the target's own page.
     end
-    message = "Target page does not exist (HTTP #{origin_status}). This is the " \
-              "target's own answer, not a block; the call is billed."
     TargetNotFoundError.new(message, status_code: status, body: body, origin_status: origin_status,
                                      html: html, destination_url: headers["x-destination-url"])
   end
@@ -258,9 +269,9 @@ module ScrapeUnblocker
   private_class_method :no_data_extracted_error
 
   # Build a typed error from an HTTP status code, response body and headers
-  # (a Hash with lowercase names).
-  def self.error_for_status(status, body, headers = {})
-    target_error = target_not_found_error(status, body, headers || {})
+  # (a Hash with lowercase names). +screenshot+ is true for a #screenshot call.
+  def self.error_for_status(status, body, headers = {}, screenshot: false)
+    target_error = target_not_found_error(status, body, headers || {}, screenshot: screenshot)
     return target_error if target_error
 
     no_data_error = no_data_extracted_error(status, body)

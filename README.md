@@ -320,6 +320,38 @@ Each `XhrCall` has `url`, `method`, `status`, `content_type`, `body` (text) and
 matching call with 403 or 429, the request fails like a block and
 is not billed.
 
+## Screenshots
+
+`screenshot` renders the page in a real browser, behind the same anti-bot
+bypass as `get_page_source`, and returns an image of it.
+
+```ruby
+shot = su.screenshot("https://books.toscrape.com/")
+shot.save("books.png")
+puts shot.format, shot.width, shot.height   # png 1280 720
+
+page = su.screenshot(
+  "https://en.wikipedia.org/wiki/Web_scraping",
+  full_page: true,   # the whole page instead of the visible window
+  format: "jpeg"     # "png" (default) or "jpeg"
+)
+puts "cut at 16,000 px" if page.clipped?
+```
+
+The result is a `Screenshot` with `content` (the image bytes, a binary String),
+`content_type`, `format` (`"png"` or `"jpeg"`, from the `Content-Type`: a PNG
+over 10 MB comes back as a JPEG), `width` and `height` (`nil` when not sent),
+`clipped?`, `origin_status` and `session_changed?`, plus `save(path)`. It takes
+`proxy_country:`, `steps:` (e.g. accept a cookie banner before the capture) and
+`session:`; it cannot be combined with parsed data, Markdown, cookies, headers
+or XHR capture.
+
+When the target page itself answers 404 or 410, `TargetNotFoundError` is raised
+as with the other page methods (billed); the image of the not-found page is on
+its `#screenshot`. A 403 block and a 502 (the page loaded but could not be
+captured) are not billed. The API gives a screenshot call up to 90 seconds; keep
+the client `timeout:` at 120 seconds or more (the default is 180).
+
 ## Sticky sessions
 
 Pass `session:` to keep a flow on one IP, the way you would with a sticky proxy
@@ -329,7 +361,7 @@ the session is in use; it expires after 10 minutes without calls and belongs to
 your API key only. The id is 1-64 letters, digits, `_`, `.` or `-` (anything else
 is a `ValidationError`). It works with every option of the page methods:
 `get_page_source`, `get_markdown`, `get_parsed`, `get_page_with_cookies`,
-`get_page_with_headers` and `get_page_with_xhr`.
+`get_page_with_headers`, `get_page_with_xhr` and `screenshot`.
 
 ```ruby
 first = su.get_page_with_headers("https://example.com/cart", session: "cart-42")
@@ -345,8 +377,8 @@ different `proxy_country` than the session's gets a new IP in that country
 (flagged).
 
 `session_changed` (or `session_changed?`) is on the result objects of
-`get_parsed`, `get_page_with_cookies`, `get_page_with_headers` and
-`get_page_with_xhr`. `get_page_source` and `get_markdown` return a plain String,
+`get_parsed`, `get_page_with_cookies`, `get_page_with_headers`,
+`get_page_with_xhr` and `screenshot`. `get_page_source` and `get_markdown` return a plain String,
 which cannot carry it: use one of those methods when you need to know whether
 the IP changed.
 
@@ -405,13 +437,13 @@ end
 | `PaymentFailedError` | 402 | A card payment was declined three times |
 | `BlockedError` | 403 | Blocked by bot protection on every path |
 | `NotFoundError` | 404 | What you asked for does not exist - a plugin lookup found nothing |
-| `TargetNotFoundError` | 404 / 410 | The target page itself does not exist; carries `origin_status`, `html`, `destination_url` (subclass of `NotFoundError`, billed) |
+| `TargetNotFoundError` | 404 / 410 | The target page itself does not exist; carries `origin_status`, `html`, `destination_url` and, from `screenshot`, `screenshot` (subclass of `NotFoundError`, billed) |
 | `BrowserTimeoutError` | 408 | Our browser run timed out before the page was ready |
 | `UnsupportedContentError` | 415 | The URL serves something other than HTML (`get_page_source`, `get_markdown`) or other than an image (`get_image`) |
 | `ValidationError` | 422 | Missing or wrong-typed parameter; `body` holds the `detail` array |
 | `RateLimitError` | 429 | Too many requests |
 | `UpstreamOutageError` | 503 | The target origin is down |
-| `ServerError` | 5xx | Unexpected server error, including a 504 upstream timeout |
+| `ServerError` | 5xx | Unexpected server error, including a 504 upstream timeout and a `screenshot` that could not be taken (502, not billed) |
 | `TimeoutError` | - | This client gave up locally before the API answered |
 | `ConnectionError` | - | Could not reach the API |
 
@@ -430,7 +462,7 @@ end
 
 `TargetNotFoundError` subclasses `NotFoundError`, so `rescue ScrapeUnblocker::NotFoundError` catches it too. A 404 without `X-Origin-Status` is the API's own and stays a plain `NotFoundError`.
 
-With `get_parsed` the body is the parsed-data JSON (`{"data": {"page_type": "not_found", ...}}`), so `html` is `nil` there; the raw JSON is on `#body`. With `get_markdown` the not-found page on `#html` is Markdown. With `get_page_with_headers` the page is on `#html` and the whole JSON, the target's headers included, on `#body`.
+With `get_parsed` the body is the parsed-data JSON (`{"data": {"page_type": "not_found", ...}}`), so `html` is `nil` there; the raw JSON is on `#body`. With `get_markdown` the not-found page on `#html` is Markdown. With `get_page_with_headers` the page is on `#html` and the whole JSON, the target's headers included, on `#body`. With `screenshot` the image of the not-found page is on `#screenshot` (a `Screenshot`), and `html` and `body` are `nil`.
 
 ### No structured data on the page
 

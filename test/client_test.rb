@@ -771,4 +771,165 @@ class ClientTest < Minitest::Test
     refute ScrapeUnblocker::PageWithHeaders.from_hash({ "html" => "x" }).session_changed?
     refute ScrapeUnblocker::CapturedPage.from_hash({ "html" => "x" }).session_changed?
   end
+
+  PNG = "\x89PNG\r\n\x1a\n#{"\x00" * 16}".b.freeze
+  JPEG = "\xFF\xD8\xFF\xE0#{"\x00" * 16}".b.freeze
+
+  def image_response(body = PNG, content_type: "image/png", status: 200, headers: {})
+    { status: status, body: body,
+      headers: { "Content-Type" => content_type, "X-Screenshot-Width" => "1280",
+                 "X-Screenshot-Height" => "720" }.merge(headers) }
+  end
+
+  def last_query
+    URI.decode_www_form(URI.parse(@urls.last).query).to_h
+  end
+
+  def test_screenshot_returns_the_png
+    client = make_client([image_response])
+    shot = client.screenshot("https://example.com")
+
+    assert_instance_of ScrapeUnblocker::Screenshot, shot
+    assert_equal PNG, shot.content
+    assert_equal Encoding::BINARY, shot.content.encoding
+    assert_equal "image/png", shot.content_type
+    assert_equal "png", shot.format
+    assert_equal 1280, shot.width
+    assert_equal 720, shot.height
+    refute shot.clipped?
+    assert_nil shot.origin_status
+    refute shot.session_changed?
+    assert_equal "/getPageSource", URI.parse(@urls[0]).path
+    # Only the parameters that differ from the API's defaults are sent.
+    assert_equal({ "url" => "https://example.com", "screenshot" => "true" }, last_query)
+  end
+
+  def test_screenshot_full_page_jpeg_clipped
+    %w[jpeg jpg JPEG].each do |fmt|
+      client = make_client([image_response(JPEG, content_type: "image/jpeg",
+                                                 headers: { "X-Screenshot-Height" => "16000",
+                                                            "X-Screenshot-Clipped" => "true" })])
+      shot = client.screenshot("https://example.com", full_page: true, format: fmt)
+
+      assert_equal JPEG, shot.content
+      assert_equal "jpeg", shot.format
+      assert_equal 16_000, shot.height
+      assert shot.clipped?
+      assert_equal "true", last_query["screenshot_full_page"]
+      assert_equal "jpeg", last_query["screenshot_format"]
+    end
+  end
+
+  def test_screenshot_reports_a_png_that_came_back_as_jpeg
+    # A PNG over 10 MB is sent as a JPEG; format follows the Content-Type.
+    client = make_client([image_response(JPEG, content_type: "image/jpeg")])
+    assert_equal "jpeg", client.screenshot("https://example.com", full_page: true).format
+  end
+
+  def test_screenshot_sends_steps_session_and_country
+    client = make_client([image_response(headers: { "X-Session-Changed" => "true" })])
+    steps = [{ action: "click", selector: "#accept" }, { action: "wait", value: 500 }]
+    shot = client.screenshot("https://example.com", steps: steps, session: "s1", proxy_country: "DE")
+
+    assert shot.session_changed?
+    query = last_query
+    assert_equal JSON.generate(steps), query["steps"]
+    assert_equal "s1", query["session"]
+    assert_equal "DE", query["proxy_country"]
+    refute query.key?("screenshot_format")
+    refute query.key?("screenshot_full_page")
+  end
+
+  def test_screenshot_without_size_headers
+    client = make_client([{ status: 200, body: PNG, headers: { "content-type" => "image/png" } }])
+    shot = client.screenshot("https://example.com")
+    assert_nil shot.width
+    assert_nil shot.height
+  end
+
+  def test_screenshot_rejects_an_unknown_format
+    client = make_client([])
+    assert_raises(ArgumentError) { client.screenshot("https://example.com", format: "gif") }
+    assert_empty @urls
+  end
+
+  def test_screenshot_save_writes_the_bytes
+    require "tmpdir"
+    client = make_client([image_response])
+    shot = client.screenshot("https://example.com")
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "page.png")
+      assert_equal path, shot.save(path)
+      assert_equal PNG, File.binread(path)
+    end
+  end
+
+  def test_screenshot_of_a_missing_page_raises_with_the_image
+    [404, 410].each do |status|
+      client = make_client([image_response(status: status,
+                                           headers: { "X-Origin-Status" => status.to_s,
+                                                      "X-Destination-URL" => "https://example.com/gone" })])
+      err = assert_raises(ScrapeUnblocker::TargetNotFoundError) { client.screenshot("https://example.com/gone") }
+
+      assert_equal status, err.origin_status
+      assert_nil err.html
+      assert_nil err.body
+      assert_equal "https://example.com/gone", err.destination_url
+      assert_equal PNG, err.screenshot.content
+      assert_equal status, err.screenshot.origin_status
+      assert_equal 1280, err.screenshot.width
+      assert_equal 1, @urls.length
+    end
+  end
+
+  def test_screenshot_legacy_200_with_origin_status
+    client = make_client([image_response(headers: { "X-Origin-Status" => "404" })])
+    shot = client.screenshot("https://example.com/gone")
+    assert_equal 404, shot.origin_status
+    assert_equal PNG, shot.content
+  end
+
+  def test_screenshot_502_is_an_error_not_an_image
+    body = "Screenshot failed: the page loaded but could not be captured. Not billed."
+    client = make_client([{ status: 502, body: body, headers: { "Content-Type" => "text/plain" } }], max_retries: 0)
+    err = assert_raises(ScrapeUnblocker::ServerError) { client.screenshot("https://example.com") }
+    assert_equal 502, err.status_code
+    assert_equal body, err.body
+  end
+
+  def test_screenshot_422_raises_validation_error
+    body = JSON.generate(detail: "screenshot=true cannot be combined with parsed_data")
+    client = make_client([{ status: 422, body: body }])
+    err = assert_raises(ScrapeUnblocker::ValidationError) { client.screenshot("https://example.com") }
+    assert_includes err.body, "cannot be combined"
+  end
+
+  def test_screenshot_step_failure_raises_validation_error_with_the_step
+    body = JSON.generate(error: "step_failed", step_index: 0, action: "click", reason: "not found",
+                         selector: "#accept", html: "<html/>")
+    client = make_client([{ status: 422, body: body }])
+    err = assert_raises(ScrapeUnblocker::ValidationError) do
+      client.screenshot("https://example.com", steps: [{ action: "click", selector: "#accept" }])
+    end
+    assert_equal "#accept", JSON.parse(err.body)["selector"]
+  end
+
+  def test_screenshot_403_raises_blocked
+    client = make_client([{ status: 403, body: "Blocked" }])
+    assert_raises(ScrapeUnblocker::BlockedError) { client.screenshot("https://example.com") }
+  end
+
+  def test_screenshot_that_is_not_an_image_raises
+    # A host that does not know screenshot=true answers with the page's HTML.
+    client = make_client([{ status: 200, body: "<html>hi</html>", headers: { "Content-Type" => "text/html" } }])
+    err = assert_raises(ScrapeUnblocker::APIError) { client.screenshot("https://example.com") }
+    assert_includes err.message, "text/html"
+  end
+
+  def test_get_page_source_404_image_body_is_not_a_screenshot
+    # Only a screenshot call turns an image 404 into a #screenshot.
+    client = make_client([image_response(status: 404, headers: { "X-Origin-Status" => "404" })])
+    err = assert_raises(ScrapeUnblocker::TargetNotFoundError) { client.get_page_source("https://example.com/gone") }
+    assert_nil err.screenshot
+  end
 end
