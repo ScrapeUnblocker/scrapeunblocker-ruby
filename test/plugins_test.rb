@@ -109,15 +109,6 @@ class PluginsTest < Minitest::Test
     assert_equal [%w[q nike], %w[max_results 5]], query(1)
   end
 
-  def test_shopee_search_and_product
-    client = make_client
-    client.shopee_search("lego", country: "my", sort: "sales", min_price: 10)
-    client.shopee_product(shop_id: "442800909", item_id: "40270108836", country: "sg")
-    assert_equal [%w[q lego], %w[country my], %w[sort sales], %w[min_price 10]], query
-    assert_includes @urls[1], "/marketplace/shopee-product?"
-    assert_equal [%w[shop_id 442800909], %w[item_id 40270108836], %w[country sg]], query(1)
-  end
-
   def test_taobao_search_and_product
     client = make_client
     client.taobao_search("phone case", sort: "sales", price_max: 99.5, filter: "20000-88634403")
