@@ -198,7 +198,13 @@ serp = su.serp("best hiking boots", full_urls: true)
 ```ruby
 local = su.google_local("coffee shops in chicago", proxy_country: "US", gl: "us")
 local["results"].each { |biz| puts "#{biz['name']} #{biz['rating']} #{biz['address']}" }
+
+# More businesses: up to 10 pages (~20 each), merged without repeats
+more = su.google_local("coffee shops in chicago", proxy_country: "US", pages: 3)
+puts more["pagesFetched"]
 ```
+
+`pages` takes 1-10 (default 1). Each page that returned new businesses is billed as one request; `pagesFetched` shows how many were. A search can run out of results before `pages`.
 
 ## Google Images
 

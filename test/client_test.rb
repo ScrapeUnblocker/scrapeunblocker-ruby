@@ -219,6 +219,18 @@ class ClientTest < Minitest::Test
     assert_includes @urls[0], "keyword=coffee"
     assert_includes @urls[0], "proxy_country=US"
     assert_includes @urls[0], "gl=us"
+    # Unset optional params must not be sent at all.
+    refute_includes @urls[0], "pages="
+  end
+
+  def test_google_local_sends_pages
+    client = make_client([{ status: 200, body: JSON.generate("results" => [], "pagesFetched" => 3) }])
+    out = client.google_local("coffee shops in chicago", proxy_country: "US", pages: 3)
+
+    assert_equal 3, out["pagesFetched"]
+    assert_includes @urls[0], "pages=3"
+    assert_includes @urls[0], "proxy_country=US"
+    refute_includes @urls[0], "gl="
   end
 
   def test_google_images_targets_images_endpoint

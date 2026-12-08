@@ -268,12 +268,16 @@ module ScrapeUnblocker
 
     # Search Google Local (Maps) and return the businesses as a Hash.
     #
-    # Returns up to ~20 businesses, each with name, rating, reviews, price,
-    # category, address, hours and a top review snippet. Local results are
-    # location-sensitive, so set +proxy_country+ (and optionally +gl+).
-    def google_local(keyword, proxy_country: nil, hl: nil, gl: nil)
+    # Returns businesses (~20 per page), each with name, rating, reviews,
+    # price, category, address, hours and a top review snippet. Local results
+    # are location-sensitive, so set +proxy_country+ (and optionally +gl+).
+    # +pages+ (1-10, default 1) fetches more result pages, merged into one
+    # +results+ list without repeats; each page that returned new businesses
+    # is billed as one request, see +pagesFetched+. A search can run out of
+    # results before +pages+.
+    def google_local(keyword, proxy_country: nil, hl: nil, gl: nil, pages: nil)
       post_json("/maps/google-local",
-                keyword: keyword, proxy_country: proxy_country, hl: hl, gl: gl)
+                keyword: keyword, proxy_country: proxy_country, hl: hl, gl: gl, pages: pages)
     end
 
     # Search Google Images and return the image results as a Hash.
