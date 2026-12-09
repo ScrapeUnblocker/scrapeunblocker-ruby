@@ -248,6 +248,23 @@ class ClientTest < Minitest::Test
     refute_includes @urls[0], "gl="
   end
 
+  def test_google_lens_sends_tab_and_full_urls
+    client = make_client([
+      { status: 200, body: JSON.generate("exactMatches" => [], "totalMatches" => 0) },
+      { status: 200, body: JSON.generate("visualMatches" => []) },
+    ])
+    out = client.google_lens("https://example.com/photo.jpg", tab: "exact", full_urls: true)
+    client.google_lens("https://example.com/photo.jpg")
+
+    assert_equal [], out["exactMatches"]
+    assert_includes @urls[0], "/images/google-lens?"
+    assert_includes @urls[0], "tab=exact"
+    assert_includes @urls[0], "full_urls=true"
+    # Unset optional params must not be sent at all.
+    refute_includes @urls[1], "tab="
+    refute_includes @urls[1], "full_urls="
+  end
+
   def test_google_images_targets_images_endpoint
     client = make_client([{ status: 200, body: JSON.generate("results" => []) }])
     out = client.google_images("golden retriever puppy", proxy_country: "US", gl: "us")
