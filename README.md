@@ -180,6 +180,28 @@ serp = su.serp("web scraping api", pages_to_check: 2, proxy_country: "US")
 serp["organic"].each { |r| puts [r["position"], r["title"], r["url"], r["date"], r["favicon"]].join(" ") }
 # The first page's other blocks (empty when Google shows none):
 p serp["peopleAlsoAsk"], serp["relatedSearchLinks"], serp["knowledgeGraph"], serp["topStories"]
+p serp["videos"], serp["shortVideos"], serp["images"], serp["discussions"], serp["relatedWebsites"]
+p serp["localResults"], serp["hotels"], serp["shoppingResults"], serp["sponsoredProducts"]
+```
+
+The first page's blocks: `peopleAlsoAsk`, `relatedSearches`,
+`relatedSearchLinks`, `knowledgeGraph`, `topStories`, `videos` (with `views`),
+`shortVideos`, `images` (`imageUrl` and the page's `url`), `discussions`
+(social posts and forum threads), `localResults`, `relatedWebsites`, `hotels`,
+`shoppingResults`, `sponsoredProducts` (shopping ads; `url` is `nil` because
+an ad links through Google's click tracker) and `spellingCorrection`. Every
+block is read the same way whatever language the page is in.
+
+`language:` sets the language of the Google interface, as a language code:
+`"de"`, `"fr"`, `"pt-BR"`, `"zh-TW"` (Google's `hl`); English when omitted.
+Google ranks by it too, so `language: "de"` with `proxy_country: "DE"` returns
+what a German user sees (German Wikipedia, the brand's German accounts). The
+response's `language` says which language was used; a value that is not a
+language code raises `ScrapeUnblocker::ValidationError` (422).
+
+```ruby
+serp = su.serp("adidas", proxy_country: "DE", language: "de")
+p serp["language"], serp["proxyCountry"]
 ```
 
 Google gives out a results page's real result links a few at a time, the last
@@ -187,7 +209,9 @@ ones up to about 40 seconds after the search. By default `serp` returns
 sooner, and a result whose link has not come yet has the site's home page as
 its `url` (or a Google redirect link when Google shows no site). Pass
 `full_urls: true` to wait until (nearly) every result has its real URL: the
-call then takes up to about 40 seconds longer and is billed the same.
+call then takes up to about 40 seconds longer and is billed the same. It also
+follows the links of video, short video, discussion and related-website cards
+to the real page.
 
 ```ruby
 serp = su.serp("best hiking boots", full_urls: true)

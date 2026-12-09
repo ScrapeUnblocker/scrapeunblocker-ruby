@@ -196,6 +196,21 @@ class ClientTest < Minitest::Test
     assert_includes @urls[0], "/serpApi"
     assert_includes @urls[0], "pages_to_check=2"
     refute_includes @urls[0], "full_urls"
+    refute_includes @urls[0], "language"
+  end
+
+  def test_serp_sends_language_only_when_set
+    client = make_client([{ status: 200, body: JSON.generate("organic" => [], "language" => "de") },
+                          { status: 200, body: JSON.generate("organic" => []) }])
+    out = client.serp("hello world", proxy_country: "DE", language: "de")
+    client.serp("hello world")
+
+    assert_equal "de", out["language"]
+    first = URI.decode_www_form(URI.parse(@urls[0]).query).to_h
+    second = URI.decode_www_form(URI.parse(@urls[1]).query).to_h
+    assert_equal "de", first["language"]
+    assert_equal "DE", first["proxy_country"]
+    refute second.key?("language")
   end
 
   def test_serp_sends_full_urls_only_when_true
