@@ -124,11 +124,9 @@ class PluginsTest < Minitest::Test
     assert_equal [%w[job_type hourly], %w[sort recency], %w[details true]], query
   end
 
-  def test_smyths_and_wish
+  def test_smyths_search
     client = make_client
     client.smyths_search("lego", max_results: 24)
-    client.wish_search("phone case", page: 2)
     assert_equal [%w[mode search], %w[query lego], %w[max_results 24]], query
-    assert_equal [["query", "phone case"], %w[page 2]], query(1)
   end
 end

@@ -851,60 +851,6 @@ module ScrapeUnblocker
       })
     end
 
-    # Scrape Wish product search.
-    #
-    # Searches Wish (wish.com) for `query` and returns `products`: `id`, `name`, `url`, `price`,
-    # `originalPrice` (crossed-out price, when discounted), `currency`, `priceText`, `priceUsd`
-    # (Wish's USD value, comparable across markets), `shipping`, `rating`, `ratingCount`,
-    # `numBought`, `inventory`, `colors`, `sizes`, `merchant` (`id`, `name`, `rating`,
-    # `ratingCount`, `feedback`, `country`), `originCountry`, `shipsFrom`, `tileText`,
-    # `isWishPick`, `position`, `image` and `thumbnail`, plus `totalResults` and `nextPage`.
-    # Wish shows the catalogue and prices of the request's country (`proxy_country`, default
-    # US). Collects up to `max_results` from `page` on, billed one unit per page.
-    #
-    # @param query [String] What to search for, e.g. 'yoga mat' or 'phone case', or a
-    # wish.com/search/... link.
-    # @param page [Integer] 1-based results page to start from (1-300, up to 30 products per
-    # page). API default: 1.
-    # @param max_results [Integer] Products to collect across pages, 1-300. Each page fetched is
-    # billed one unit. API default: 30.
-    # @param proxy_country [String] Proxy country the request is sent from (ISO-2, e.g. 'US',
-    # 'GB', 'DE'). Wish shows the catalogue, prices and currency of that country. Default 'US'
-    # (prices in USD).
-    # Calls POST /marketplace/wish-search.
-    def wish_search(query, page: nil, max_results: nil, proxy_country: nil)
-      post_json("/marketplace/wish-search", {
-        query: query,
-        page: page,
-        max_results: max_results,
-        proxy_country: proxy_country,
-      })
-    end
-
-    # Scrape one Wish product.
-    #
-    # One Wish (wish.com) product as JSON: `id`, `name`, `url`, `price` (cheapest available
-    # variant), `originalPrice`, `currency`, `priceUsd`, `priceRange`, `shipping`, `inStock`,
-    # `rating`, `ratingCount`, `description`, `attributes`, `badges`, `images`, `merchant`
-    # (`id`, `name`, `handle`, `rating`, `ratingCount`, `tier`), `shipsFrom`, `shipsTo`,
-    # `deliveryEstimate`, `returnPolicy`, `variants` (`id`, `color`, `size`, `price`,
-    # `originalPrice`, `priceUsd`, `shipping`, `inventory`, `available`) and `topReviews`
-    # (`rating`, `comment`, `date`, `variant`, `upvotes`, `country`; no reviewer names). Prices
-    # are those of the request's country (`proxy_country`, default US). One unit per call.
-    #
-    # @param product [String] A Wish product id ('5f96ad46b3f6480c7b9d7b52') or a product link
-    # (https://www.wish.com/product/..., /c/...).
-    # @param proxy_country [String] Proxy country the request is sent from (ISO-2, e.g. 'US',
-    # 'GB', 'DE'). Wish shows the catalogue, prices and currency of that country. Default 'US'
-    # (prices in USD).
-    # Calls POST /marketplace/wish-product.
-    def wish_product(product, proxy_country: nil)
-      post_json("/marketplace/wish-product", {
-        product: product,
-        proxy_country: proxy_country,
-      })
-    end
-
     # Search TikTok Shop products by keyword or category.
     #
     # Lists TikTok Shop (US) products for a keyword (`q`) or a category (`category`, URL or id).
